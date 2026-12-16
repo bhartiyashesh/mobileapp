@@ -53,3 +53,8 @@ include(":cactus-native")
 include(":libindex")
 include(":experimental")
 include(":krisp-stubs")
+
+// Opt-in local preview. The stock application never depends on fixture code.
+if (providers.gradleProperty("lifeHarness").orNull == "true") {
+    include(":harness-core", ":harness-ui", ":harness-android")
+}

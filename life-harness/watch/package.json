@@ -1,0 +1,18 @@
+{
+  "name": "life-harness",
+  "author": "Life Harness contributors",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Foreground Life Harness demo for Pebble",
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Life Harness",
+    "uuid": "49b98d22-b8cf-47e9-89e4-069b72cbc715",
+    "sdkVersion": "3",
+    "targetPlatforms": ["emery", "flint"],
+    "projectType": "native",
+    "watchapp": { "watchface": false },
+    "messageKeys": {},
+    "resources": { "media": [] }
+  }
+}
