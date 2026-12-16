@@ -106,6 +106,10 @@ static void draw_preview(GContext *ctx) {
 }
 
 static void draw_doing(GContext *ctx) {
+    if (ui.voice_link) {
+        card(ctx, "DOING", "All clear", "Hold Up for note", "Clock");
+        return;
+    }
     const char *label = "DOING / DEMO";
     switch (ui.progress) {
         case IDLE:
@@ -123,13 +127,45 @@ static void draw_doing(GContext *ctx) {
     }
 }
 
+static void draw_capture(GContext *ctx) {
+    const char *label = ui.ask ? "ASK" : "VOICE NOTE";
+    switch (ui.capture) {
+        case CAP_ARMING: case CAP_STARTING:
+            card(ctx, label, "Connecting", "Wait to speak", "Back cancels");
+            break;
+        case CAP_RECORDING: case CAP_CONFIRM: {
+            bool live = ui.capture == CAP_RECORDING;
+            char timer[24];
+            snprintf(timer, sizeof(timer), "%us left", bridge_seconds_left());
+            const char *recording = ui.ask ? "ASK / RECORDING" : "NOTE / RECORDING";
+            line(ctx, live ? recording : "MIC OFF", inset - 3, FONT_KEY_GOTHIC_14_BOLD, accent());
+            line(ctx, timer, height / 2 - 35, FONT_KEY_GOTHIC_24_BOLD, GColorWhite);
+            line(ctx, "Back discards", height / 2 - 3, FONT_KEY_GOTHIC_18, GColorWhite);
+            footer(ctx, "Middle saves");
+            break;
+        }
+        case CAP_SAVING: card(ctx, label, "Saving", "Awaiting phone", "Clock"); break;
+        case CAP_LOOKUP: card(ctx, label, "Checking", "Last recording", "Clock"); break;
+        case CAP_SAVED: card(ctx, label, "Saved locally", "Review on phone", "Clock"); break;
+        case CAP_DISCARDED: card(ctx, label, "Discarded", "Mic off", "Clock"); break;
+        case CAP_INTERRUPTED: card(ctx, label, "Interrupted", "Not saved", "Clock"); break;
+        case CAP_DENIED: card(ctx, label, "Unavailable", "Check phone", "Clock"); break;
+        case CAP_BUSY: card(ctx, label, "Busy", "Try again", "Clock"); break;
+        case CAP_UNKNOWN: card(ctx, label, "No receipt", "Check phone", "Clock"); break;
+        case CAP_STORAGE: card(ctx, label, "Storage issue", "Check watch", "Clock"); break;
+        case CAP_IDLE: card(ctx, label, "No notes", "Hold Up to start", "Clock"); break;
+    }
+}
+
 static void paint(Layer *layer, GContext *ctx) {
     GRect bounds = layer_get_bounds(layer);
     width = bounds.size.w;
     height = bounds.size.h;
     inset = width > 160 ? 16 : 9;
     bar(ctx, 0, 0, width, height, GColorBlack);
+    if (ui.screen == CAPTURE) height = layer_get_unobstructed_bounds(layer).size.h;
     switch (ui.screen) {
+        case CAPTURE: draw_capture(ctx); break;
         case NOW:
         case EXACT: draw_clock(ctx); break;
         case MENU: draw_menu(ctx); break;
@@ -141,22 +177,29 @@ static void paint(Layer *layer, GContext *ctx) {
                 card(ctx, "ASK / DEMO", "Product review", "Private slides",
                      ui.progress == RETRY ? "Retry demo" : "Send demo");
             } else {
-                card(ctx, "ASK / OFFLINE", "Product review", "Sample slides", "Preview locally");
+                card(ctx, "ASK / SAMPLE", "Product review", "Sample slides", "Preview locally");
             }
             break;
-        case RECORD_INFO: card(ctx, "VOICE NOTE", "Unavailable", "Mic disabled", "Clock"); break;
-        case MUSIC_INFO: card(ctx, "SONG ID", "Unavailable", "Mic disabled", "Clock"); break;
+        case RECORD_INFO: card(ctx, "VOICE NOTE", "Offline", "Connect phone", "Clock"); break;
+        case MUSIC_INFO: card(ctx, "SONG ID", "Unavailable", "No service", "Clock"); break;
+        case ASK_INFO: card(ctx, "ASK", "Hold Down", "From the clock", "Clock"); break;
     }
 }
 
-static void redraw(void) {
-    if (canvas && focused) layer_mark_dirty(canvas);
+static void on_tick(struct tm *local, TimeUnits changed) {
+    if (ui.screen == CAPTURE || ui.screen == EXACT || (ui.screen == NOW &&
+        (local->tm_min % 5 == 3 || (changed & HOUR_UNIT)))) layer_mark_dirty(canvas);
 }
 
-static void on_tick(struct tm *local, TimeUnits changed) {
-    // A minute subscription, no per-second animation or polling.
-    if (ui.screen == EXACT || (ui.screen == NOW &&
-        (local->tm_min % 5 == 3 || (changed & HOUR_UNIT)))) redraw();
+static void redraw(void) {
+    static bool ticking;
+    bool active = focused && (ui.capture == CAP_RECORDING || ui.capture == CAP_CONFIRM);
+    if (ticking != active) {
+        ticking = active;
+        tick_timer_service_unsubscribe();
+        tick_timer_service_subscribe(active ? SECOND_UNIT : MINUTE_UNIT, on_tick);
+    }
+    if (canvas && focused) layer_mark_dirty(canvas);
 }
 
 static void end_exact(void *context) {
@@ -173,6 +216,7 @@ static void cancel_exact(void) {
 
 static void focus_changed(bool active) {
     focused = active;
+    if (!active) bridge_discard();
     cancel_exact();
     ui_home(&ui);
     redraw();
@@ -199,6 +243,9 @@ static void handle_button(ClickRecognizerRef recognizer, bool held) {
         return;
     }
     if (effect == SEND_DEMO) bridge_submit();
+    if (effect == START_NOTE || effect == START_ASK) bridge_record(effect == START_ASK);
+    if (effect == DISCARD_RECORDING) bridge_discard();
+    if (effect == FINISH_RECORDING) bridge_finish();
     if (ui.screen == EXACT && !exact_timer) {
         exact_timer = app_timer_register(5000, end_exact, NULL);
         if (!exact_timer) ui_home(&ui);
@@ -248,9 +295,9 @@ int main(void) {
     tick_timer_service_subscribe(MINUTE_UNIT, on_tick);
     window_stack_push(window, false);
     app_event_loop();
+    bridge_close();
     tick_timer_service_unsubscribe();
     app_focus_service_unsubscribe();
-    bridge_close();
     cancel_exact();
     layer_destroy(canvas);
     window_destroy(window);

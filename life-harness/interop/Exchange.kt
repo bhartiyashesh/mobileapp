@@ -2,12 +2,13 @@ package life.harness.wire
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.file.Files
 
 /**
  * Host-only exchange with the real watch bridge. Frozen frames in commonTest
  * provide an independent oracle for both directions. No Bluetooth required.
  */
-fun main(args: Array<String>) {
+suspend fun main(args: Array<String>) {
     val watch = ProcessBuilder(args.single()).redirectError(ProcessBuilder.Redirect.INHERIT).start()
     try {
         val incoming = DataInputStream(watch.inputStream)
@@ -49,6 +50,12 @@ fun main(args: Array<String>) {
         receive(request)
         send(receipt)
         send(ready)
+        val temporary = Files.createTempDirectory("harness-voice-test-").toFile()
+        try {
+            exchangeVoice(incoming, outgoing, temporary)
+        } finally {
+            temporary.deleteRecursively()
+        }
         outgoing.close()
         check(incoming.read() == -1) { "Trailing watch data" }
         incoming.close()

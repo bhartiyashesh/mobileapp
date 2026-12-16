@@ -44,8 +44,27 @@ static void open_ask(LifeUi *ui) {
 }
 
 Effect ui_press(LifeUi *ui, Key key, bool held) {
+    if (ui->screen == CAPTURE) {
+        if (key == BACK) {
+            if (ui->capture == CAP_ARMING || ui->capture == CAP_STARTING ||
+                ui->capture == CAP_RECORDING || ui->capture == CAP_CONFIRM) {
+                return DISCARD_RECORDING;
+            }
+            ui_home(ui);
+        } else if (!held && key == MIDDLE) {
+            if (ui->capture == CAP_RECORDING || ui->capture == CAP_CONFIRM)
+                return FINISH_RECORDING;
+            if (ui->capture != CAP_ARMING && ui->capture != CAP_STARTING)
+                ui_home(ui);
+        }
+        return REDRAW;
+    }
     if (held) {
         if (ui->screen == NOW) {
+            if ((key == UP || key == DOWN) && ui->voice_link) {
+                ui->screen = CAPTURE;
+                return key == UP ? START_NOTE : START_ASK;
+            }
             if (key == DOWN) open_ask(ui);
             if (key == BACK) ui->screen = MUSIC_INFO;
             if (key == UP) ui->screen = RECORD_INFO;
@@ -56,7 +75,7 @@ Effect ui_press(LifeUi *ui, Key key, bool held) {
         if (key == BACK) ui->screen = EXACT;
         if (key == UP) ui->screen = UP_NEXT;
         if (key == MIDDLE) ui->screen = MENU;
-        if (key == DOWN) ui->screen = DOING;
+        if (key == DOWN) ui->screen = ui->capture == CAP_IDLE ? DOING : CAPTURE;
     } else if (key == BACK) {
         if (ui->screen == EXACT) return EXIT_APP;
         ui_home(ui);
@@ -67,9 +86,12 @@ Effect ui_press(LifeUi *ui, Key key, bool held) {
         switch (ui->screen) {
             case MENU:
                 switch (ui->cursor) {
-                    case 0: open_ask(ui); break;
+                    case 0:
+                        if (ui->voice_link) ui->screen = ASK_INFO;
+                        else open_ask(ui);
+                        break;
                     case 1: ui->screen = UP_NEXT; break;
-                    case 2: ui->screen = DOING; break;
+                    case 2: ui->screen = ui->capture == CAP_IDLE ? DOING : CAPTURE; break;
                     case 3: ui->screen = PREVIEW; break;
                     case 4: return EXIT_APP;
                 }
@@ -77,7 +99,8 @@ Effect ui_press(LifeUi *ui, Key key, bool held) {
                 break;
             case UP_NEXT: open_ask(ui); break;
             case DOING:
-                if (ui->progress == READY) ui->screen = PREVIEW;
+                if (ui->voice_link) ui_home(ui);
+                else if (ui->progress == READY) ui->screen = PREVIEW;
                 else if (ui->progress == IDLE || (ui->progress == RETRY && ui->linked))
                     open_ask(ui);
                 else ui_home(ui);

@@ -28,10 +28,72 @@ static void emit_watch(void) {
         assert(frame.length > 0 && frame.length <= sizeof(bytes.data));
         assert(putchar(frame.length) != EOF);
         assert(fwrite(bytes.data, 1, frame.length, stdout) == frame.length);
+        // The HELLO ACK can synchronously enqueue a recovery REQUEST.
+        // Delimit logical messages even when the next outbox call is pending.
+        assert(frame.length > LH_WIRE_HEADER);
+        unsigned part_no = bytes.data[10] + 256u * bytes.data[11];
+        unsigned parts = bytes.data[12] + 256u * bytes.data[13];
         pending = false;
         sent(&out, NULL);
+        if (part_no + 1 == parts) break;
     }
     assert(putchar(0) != EOF && fflush(stdout) == 0);
+}
+
+static void start_voice_capture(bool ask) {
+    ui_home(&ui);
+    assert(hold(ask ? DOWN : UP) == (ask ? START_ASK : START_NOTE));
+    bridge_record(ask);
+    assert(ui.capture == CAP_ARMING && !mic_active);
+    emit_watch();
+    receive_phone();
+    assert(ui.capture == CAP_STARTING && mic_active);
+    mic_started();
+    assert(ui.capture == CAP_RECORDING);
+}
+
+static void confirm_voice_capture(void) {
+    assert(tap(MIDDLE) == FINISH_RECORDING);
+    bridge_finish();
+    emit_watch();
+    assert(!mic_active && ui.capture == CAP_SAVING);
+}
+
+static void exchange_voice(void) {
+    ui = (LifeUi){0};
+    bridge_open(&ui, repaint);
+    receive_phone();
+    emit_watch();
+    assert(ui.voice_link && !mic_active && !pending);
+
+    start_voice_capture(false);
+    confirm_voice_capture();
+    receive_phone();
+    assert(ui.capture == CAP_SAVED && !timer.fire);
+
+    start_voice_capture(true);
+    assert(tap(BACK) == DISCARD_RECORDING);
+    bridge_discard();
+    emit_watch();
+    receive_phone();
+    assert(ui.capture == CAP_DISCARDED && !mic_active);
+
+    start_voice_capture(true);
+    confirm_voice_capture();
+    // The receipt gets lost after storage. Simulate an app restart with
+    // only persistent watch data and let the bridge recover by request ID.
+    bridge_close();
+    ui = (LifeUi){0};
+    bridge_open(&ui, repaint);
+    assert(ui.capture == CAP_UNKNOWN);
+    receive_phone();
+    emit_watch();  // HELLO
+    assert(pending && ui.capture == CAP_LOOKUP);
+    emit_watch();  // lookup
+    receive_phone();
+    assert(ui.capture == CAP_SAVED && !timer.fire && !mic_active);
+    assert(mic_starts == 3 && mic_stops == 3);
+    bridge_close();
 }
 
 int main(void) {
@@ -48,7 +110,8 @@ int main(void) {
     assert(ui.progress == READY && !timer.fire && !pending);
     tap(MIDDLE);
     assert(ui.screen == PREVIEW);
-    assert(getchar() == EOF && !ferror(stdin));
     bridge_close();
+    exchange_voice();
+    assert(getchar() == EOF && !ferror(stdin));
     return 0;
 }

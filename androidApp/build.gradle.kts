@@ -94,6 +94,9 @@ android {
 
 dependencies {
     implementation(project(":composeApp"))
+    if (providers.gradleProperty("lifeHarness").orNull == "true") {
+        debugImplementation(project(":harness-ble"))
+    }
     // Components this module's manifest declares, so lint can resolve them.
     implementation(project(":util"))
     implementation(libs.androidx.core.ktx)

@@ -54,7 +54,8 @@ include(":libindex")
 include(":experimental")
 include(":krisp-stubs")
 
-// Opt-in local preview. The stock application never depends on fixture code.
+// Opt-in debug integration. Ordinary builds exclude the Life Harness modules.
 if (providers.gradleProperty("lifeHarness").orNull == "true") {
-    include(":harness-core", ":harness-ui", ":harness-android")
+    include(":harness-core", ":harness-ui", ":harness-android",
+        ":harness-voice", ":harness-data", ":harness-runtime", ":harness-ble")
 }

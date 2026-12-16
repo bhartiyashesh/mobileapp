@@ -7,8 +7,8 @@ android {
         applicationId = "life.harness.preview"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1-preview"
+        versionCode = 2
+        versionName = "0.2-preview"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal fun LazyListScope.dashboard(s: Session, exit: () -> Unit) {
+internal fun LazyListScope.dashboard(s: Session, exit: () -> Unit, voice: (() -> Unit)?) {
     item {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -35,6 +35,16 @@ internal fun LazyListScope.dashboard(s: Session, exit: () -> Unit) {
                     Alignment.Center,
                 ) { Glyph(Mark.Watch) }
             }
+        }
+    }
+    if (voice != null) {
+        item {
+            Entry(Mark.Audio, "Voice notes and tasks", when (s.tab) {
+                Tab.Today -> "Record a note or open a transcript"
+                Tab.Doing -> "Saved jobs, drafts and retries"
+                Tab.Library -> "Encrypted on this phone"
+                Tab.Watch -> "Microphone and connection settings"
+            }, Mint, voice)
         }
     }
     when (s.tab) {
@@ -108,7 +118,8 @@ internal fun LazyListScope.dashboard(s: Session, exit: () -> Unit) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Section("Privacy")
-                    Body("This preview uses local search and templates. No accounts are connected. Your work clears when you leave Life Harness or the app restarts.")
+                    Body("Pasted meetings and sample drafts clear when you leave. No accounts are connected.")
+                    if (voice != null) Note("Voice notes and their tasks stay encrypted on this phone until you delete them.")
                     if (s.hasWork) {
                         var clear by remember { mutableStateOf(false) }
                         Command("Reset to sample", secondary = true) { clear = true }
@@ -123,8 +134,8 @@ internal fun LazyListScope.dashboard(s: Session, exit: () -> Unit) {
             item {
                 Column {
                     Section("Button preview")
-                    Note("Planned shortcuts. This preview never changes your watch.")
-                    Entry(Mark.Audio, "Hold Back", "Identify a song", Sun)
+                    Note("These controls belong to the foreground watch app. Recording requires the paired debug build.")
+                    Entry(Mark.Audio, "Hold Back", "Song identification · unavailable", Sun)
                     Entry(Mark.Text, "Hold Up", "Record a voice note", Mint)
                     Entry(Mark.Ask, "Hold Down", "Ask Life Harness")
                     Entry(Mark.Watch, "Press Middle", "Open the menu", Soft)

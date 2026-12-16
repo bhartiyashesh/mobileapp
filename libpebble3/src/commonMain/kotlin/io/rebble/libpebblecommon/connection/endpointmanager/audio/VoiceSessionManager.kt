@@ -3,6 +3,7 @@ package io.rebble.libpebblecommon.connection.endpointmanager.audio
 import co.touchlab.kermit.Logger
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.connection.endpointmanager.CompanionAppLifecycleManager
+import io.rebble.libpebblecommon.connection.endpointmanager.NativeAudioBinding
 import io.rebble.libpebblecommon.di.ConnectionCoroutineScope
 import io.rebble.libpebblecommon.packets.AudioStream
 import io.rebble.libpebblecommon.packets.AudioStreamSetupResult
@@ -157,7 +158,9 @@ internal class VoiceSessionManager(
             val pcm = flow {
                 audioStreamService.dataFlowForSession(sessionId).collect { transfer ->
                     for (frame in transfer.frames) {
-                        decoder.decode(frame.data.get())?.let { emit(it) }
+                        val decoded = decoder.decode(frame.data.get())
+                        if (decoded != null) emit(decoded)
+                        else if (app is NativeAudioBinding) error("Incomplete native audio stream")
                     }
                 }
             }

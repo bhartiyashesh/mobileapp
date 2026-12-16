@@ -14,8 +14,20 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun LifeHarnessScreen(onExit: () -> Unit) {
+fun LifeHarnessScreen(onExit: () -> Unit) = HarnessHome(null, onExit)
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun HarnessHome(
+    voiceInbox: (@Composable (close: () -> Unit) -> Unit)?,
+    onExit: () -> Unit,
+) {
+    var voiceOpen by remember { mutableStateOf(false) }
     val session = remember { Session() }
+    if (voiceOpen && voiceInbox != null) {
+        voiceInbox { voiceOpen = false }
+        return
+    }
     var confirmExit by remember { mutableStateOf(false) }
     val exit = { if (session.hasWork) confirmExit = true else onExit() }
     val back = { session.back(exit) }
@@ -35,7 +47,7 @@ fun LifeHarnessScreen(onExit: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (page == Page.Home) {
-                        dashboard(session, exit)
+                        dashboard(session, exit, if (voiceInbox == null) null else ({ voiceOpen = true }))
                     } else {
                         item { Toolbar(page.title, back) }
                         when (page) {

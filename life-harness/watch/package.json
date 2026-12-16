@@ -1,9 +1,9 @@
 {
   "name": "life-harness",
   "author": "Life Harness contributors",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Foreground Life Harness demo for Pebble",
+  "description": "Foreground Life Harness voice notes for Pebble",
   "dependencies": {},
   "pebble": {
     "displayName": "Life Harness",
@@ -11,6 +11,8 @@
     "sdkVersion": "3",
     "targetPlatforms": ["emery", "flint"],
     "projectType": "native",
+    "manifestVersion": 2,
+    "usesPermissions": ["WatchMicrophone"],
     "watchapp": { "watchface": false },
     "messageKeys": {},
     "resources": { "media": [] }

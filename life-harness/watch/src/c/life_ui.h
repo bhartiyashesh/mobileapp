@@ -5,10 +5,17 @@
 #include <stdint.h>
 
 typedef enum {
-    NOW, EXACT, MENU, UP_NEXT, ASK, DOING, PREVIEW, RECORD_INFO, MUSIC_INFO
+    NOW, EXACT, MENU, UP_NEXT, ASK, DOING, PREVIEW, RECORD_INFO, MUSIC_INFO, CAPTURE, ASK_INFO
 } Screen;
 typedef enum { BACK, UP, MIDDLE, DOWN } Key;
-typedef enum { REDRAW, EXIT_APP, SEND_DEMO } Effect;
+typedef enum {
+    REDRAW, EXIT_APP, SEND_DEMO, START_NOTE, START_ASK, FINISH_RECORDING, DISCARD_RECORDING
+} Effect;
+typedef enum {
+    CAP_IDLE, CAP_ARMING, CAP_STARTING, CAP_RECORDING, CAP_CONFIRM, CAP_SAVING,
+    CAP_LOOKUP, CAP_SAVED, CAP_DISCARDED, CAP_INTERRUPTED, CAP_DENIED, CAP_BUSY,
+    CAP_UNKNOWN, CAP_STORAGE
+} Capture;
 typedef enum {
     IDLE, WAITING, QUEUED, READY, REVIEW, STORAGE_ERROR, RETRY, UNKNOWN, REJECTED
 } Progress;
@@ -17,7 +24,9 @@ typedef struct {
     Screen screen;
     Progress progress;
     uint8_t cursor;
-    bool linked;
+    bool linked;  // Optional demo peer only.
+    bool voice_link, ask;
+    Capture capture;
     bool armed;  // A local Preview button must never turn into Send under a finger.
 } LifeUi;
 

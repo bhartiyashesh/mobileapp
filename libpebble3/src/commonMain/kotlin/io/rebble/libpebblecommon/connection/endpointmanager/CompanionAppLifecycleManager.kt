@@ -18,9 +18,11 @@ import io.rebble.libpebblecommon.metadata.pbw.appinfo.PbwAppInfo
 import io.rebble.libpebblecommon.services.WatchInfo
 import io.rebble.libpebblecommon.services.app.AppRunStateService
 import io.rebble.libpebblecommon.services.appmessage.AppMessageData
+import io.rebble.libpebblecommon.services.appmessage.AppMessageResult
 import io.rebble.libpebblecommon.services.appmessage.AppMessageService
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.Job
@@ -97,18 +99,28 @@ internal class CompanionAppLifecycleManager(
             runningApps.value = newApps
 
             val appIncomingChannels = newApps.map { Channel<AppMessageData>(Channel.BUFFERED) }
+            val native = newApps.singleOrNull() as? NativeAudioBinding
 
-            newApps.zip(appIncomingChannels).forEach { (app, channel) ->
-                app.start(channel.receiveAsFlow())
+            if (native == null) {
+                newApps.zip(appIncomingChannels).forEach { (app, channel) ->
+                    app.start(channel.receiveAsFlow())
+                }
             }
 
-            activeAppScope.launch {
+            // The native app sends HELLO immediately. Subscribe before its first transmission.
+            val start = if (native == null) CoroutineStart.DEFAULT else CoroutineStart.UNDISPATCHED
+            activeAppScope.launch(start = start) {
                 device.inboundAppMessages(lockerEntry.id).collect { message ->
                     for (channel in appIncomingChannels) {
-                        channel.trySend(message)
+                        if (native == null) {
+                            channel.trySend(message)
+                        } else if (!native.active || channel.trySend(message).isFailure) {
+                            device.sendAppMessageResult(AppMessageResult.NACK(message.transactionId))
+                        }
                     }
                 }
             }
+            native?.start(appIncomingChannels.single().receiveAsFlow())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -118,10 +130,11 @@ internal class CompanionAppLifecycleManager(
         }
     }
 
-    private fun createCompanionApps(
+    private suspend fun createCompanionApps(
         pbw: PbwApp,
         lockerEntry: LockerEntry
     ): List<CompanionApp> {
+        nativeAudioBinding(lockerEntry.id, pbw, device, activeAppScope)?.let { return listOf(it) }
         return buildList {
             val pkjsApp = if (pbw.hasPKJS) {
                 val jsPath = lockerPBWCache.getPKJSFileForApp(lockerEntry.id, lockerEntry.version)

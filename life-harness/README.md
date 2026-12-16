@@ -1,8 +1,69 @@
-# Life Harness · Developer preview
+# Life Harness 0.2 · Developer preview
 
-The first working loop takes a pasted meeting transcript to a private draft, lets the reader inspect the source behind each claim and answers questions from selected text. The watch app demonstrates the same interaction with a fixed meeting while the phone and watch transport is tested on a host.
+Record a short note, leave the app and return to its transcript. Open the note to make a private outline or slide draft, or to retrieve a matching passage with a source. The **Voice notes and tasks** inbox is available from Today, Doing, Library and Watch on Android. The older meeting demo remains separate and in memory.
 
-## Try it locally
+## Choose the right build
+
+| Target | What works in this build |
+| --- | --- |
+| Android phone preview (`life.harness.preview`) | Microphone, offline English transcription, encrypted Doing queue, local draft and answer jobs. No Pebble connection, Firebase, account or internet permission. |
+| Opt-in debug build of the Pebble Android companion (`coredevices.coreapp`) | The same inbox in a second launcher activity. Adds a receiver on the stock app's existing paired connection. Requires physical testing. |
+| [Pebble foreground app](watch/README.md) | Fuzzy time and sample slides offline. With the paired build and a negotiated session, hold Up to record a note and Down to record a question. |
+| Desktop | Meeting demo, import and draft review. No microphone, watch connection or persistent voice queue. |
+
+### Run on Android
+
+Use JDK 17, Android SDK 37, build tools and the Gradle wrapper from the repository root. The phone preview targets Android 8.0 or newer. The isolated build avoids the unrelated services in the full companion.
+
+~~~sh
+./gradlew -p life-harness/android :harness-android:assembleDebug
+~~~
+
+1. The phone-only APK is under `harness-android/build/outputs/apk/debug/`. Open **Voice notes and tasks**. Use **Get English model** in a browser, then **Import model ZIP**. Leave the [official Vosk US English ZIP](https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip) intact. Allow 160 MB free before download. The [speech module](../harness-voice/README.md) checks the archive and each extracted model file.
+2. Tap **Record a note** and grant microphone permission. Tap again to begin. Stay on the recording screen. Tap **Stop and save** or let the 20-second limit save it. Back, loss of focus and interruption discard unfinished audio. No background listening.
+3. Return to the voice inbox to review status and retry a failed task. Open a ready note and choose **Create an outline**, **Draft slides** or **Find a passage**. Select text to copy it. Copying puts content on the system clipboard. Local results use excerpts and word matching. They neither invoke a hosted agent nor create or send a presentation file.
+4. Delete a note to remove its transcript and derived jobs. Deleting a draft leaves the original and allows a new draft to be generated. The voice inbox and the meeting demo have separate lifetimes.
+
+### Enable the paired build
+
+A standalone preview installation cannot pair with the watch. Use a dedicated test phone with the [full upstream Android toolchain](../README.md), including NDK, CMake, a matching Google services configuration and a reachable numeric Git tag. A checkout of a fork with no tags can fetch upstream tags with `git fetch https://github.com/coredevices/mobileapp.git --tags` after cloning with history. For local development the upstream dummy configuration can be copied into `androidApp/src/google-services.json` if that file is absent. Keep local credentials out of version control.
+
+~~~sh
+./gradlew -PlifeHarness=true :androidApp:assembleDebug
+~~~
+
+This build uses the stock package name. A store-signed app cannot be updated with the debug key. Keep a primary watch and existing app data separate from testing. Do not uninstall a working installation to bypass a signature conflict.
+
+1. Pair through the regular Pebble interface. Use a Pebble 2 Duo (flint) or Pebble Time 2 (emery) with compatible microphone firmware at least 4.44.3. This milestone requires a foreground PBW and no firmware fork changes.
+2. Install the matching PBW through the paired companion so the cached package can be checked. The approved 0.2.0 SHA-256 is `dae42da42fe413f5bc139c62ace7d7c929508128e74178f086f9652d959b6049`. For a locally reviewed rebuild, run `shasum -a 256 life-harness/watch/build/life-harness.pbw` and replace the fingerprint in [PebbleStartup.kt](../harness-ble/src/main/kotlin/life/harness/ble/PebbleStartup.kt) before building the phone app. Repackaging can change the hash. The cache check cannot attest to the binary executing on the watch.
+3. Open the Life Harness launcher in the paired build. Install the model in this app's sandbox. Confirm **Enable watch capture** under Pebble. The grant applies to compatible paired watches on this local profile. Reopen the watch app. Allow its WatchMicrophone permission through the normal Pebble flow. If the prompt times out, start a fresh recording after granting it.
+4. Hold Up, release, wait for **Recording**, speak and press Middle to save. Back discards before save. Hold Down for a short spoken question. Review it on the phone and select a ready watch note as its source. The question is copied into that note's answer task. Removing the original question alone leaves the copy. **Saved locally** means the phone committed the audio and task. Check the phone for transcription and results.
+5. To roll back, turn off watch capture in the paired build. Confirming removes notes and tasks for that grant. Remove the watch app and omit the build flag. No stock database migration, watchface replacement or global button remapping is required.
+
+## Runtime and limits
+
+- **B5 transport.** The optional [bridge](../harness-ble/) reuses libpebble3's per-app collector and Bluetooth bond. It checks firmware, running UUID, cached package, platform and declared permission. VoiceSessionManager enforces the current microphone grant. [Voice-v1](interop/README.md) sends control over AppMessage key 1. The standard Pebble audio endpoint carries Speex. An AppMessage ACK acknowledges only transport. A durable receipt requires both normal audio end and explicit finish. A lost receipt can be queried without recording again.
+- **B6 capture.** Foreground notes only. Watch cutoffs are 19.5 seconds for notes and 11.5 seconds for questions. At automatic cutoff Middle confirms within ten seconds. The phone buffers up to 640,000 PCM bytes per 16 kHz note plus temporary copies. An interrupted, unconfirmed clip is lost. Long meetings and streaming encrypted chunks remain future work.
+- **A2 storage.** A single local profile uses [an encrypted file queue](../harness-data/README.md) and Android Keystore. This bounded pilot has 64 job slots and 24 MiB of raw audio capacity. It precedes the multi-account Room schema. Each device has a separate request namespace within the watch grant. Avoid shared phones or account changes while testing. Revoke access and remove test data before switching users.
+- **Doing.** [WorkManager](../harness-runtime/src/main/kotlin/life/harness/runtime/VoiceRuntime.kt) drains local jobs with exclusive leases. Reopening the launcher reconciles committed tasks after an interrupted scheduler handoff. Failed recognition is visible and manually retryable. Successful transcription removes audio. Pending clips expire after 24 hours, enforced on access and by scheduled cleanup subject to Android scheduling. No transcript or raw audio is included in scheduler input, watch receipts or cloud calls. Notes and drafts remain until deletion.
+- **Scope.** No iOS recorder, ChatGPT or Google sign-in, long-form recording, unattended side effects, slide export, global shortcuts or firmware changes. Upstream services and their permissions remain part of the full companion build.
+
+## Verification
+
+Run these independently from the repository root. C checks require C11 and Python 3. Interop needs JDK 17 and kotlinc 2.5. The speech check also uses curl, FFmpeg with flite and libspeex, and the original model ZIP. The isolated Pebble check compiles the Android receiver with the real libpebble3 sources. It does not install or pair a device.
+
+~~~sh
+./gradlew -p life-harness/android :harness-core:jvmTest :harness-data:jvmTest :harness-voice:testDebugUnitTest :harness-runtime:testDebugUnitTest :harness-android:assembleDebug
+./gradlew -p life-harness/android -PwithPebble=true :harness-ble:assembleDebug :harness-ble:testDebugUnitTest
+sh life-harness/watch/tests/test_app.sh
+sh life-harness/watch/tests/test_wire.sh
+sh life-harness/interop/test_exchange.sh
+sh harness-voice/host/check.sh /path/to/vosk-model-small-en-us-0.15.zip
+~~~
+
+Physical acceptance remains open. Verify both watches on a test phone, including denial before capture, permission withdrawal, incoming calls, air gap after model setup, reconnect on both sides of a save, a process restart with a pending note, low storage and Keystore availability. Verify a single receipt per note and no receipt for discard. Check neighboring apps and ordinary pairing, audio quality, setup latency and idle battery draw. Emulators and host tests cannot measure these.
+
+## Meeting preview on desktop
 
 Use JDK 17 and the Gradle wrapper from the mobileapp root. The standalone desktop build compiles the same Kotlin and Compose files as the phone. It runs on a desktop with a graphical session and needs no Android SDK or provider credentials.
 
@@ -21,41 +82,4 @@ Use JDK 17 and the Gradle wrapper from the mobileapp root. The standalone deskto
 [10:08] Nia: Should we include a second timezone?
 ~~~
 
-The synthetic meeting has hand-edited summaries. Other inputs use excerpts, English classification rules and lexical search. Drafts cover up to 40 passages and disclose omissions. The app uses memory only. Reset, exit, activity recreation or process loss discards work. Pasting or copying can involve the OS clipboard. Use non-sensitive material. No app account, model, recording, network service, background execution or export permission is required.
-
-## Android and iOS
-
-The optional Android target uses a separate debug package, life.harness.preview, and declares no device or internet permissions of its own. It does not load stock app startup, Firebase configuration or watch pairing. The release variant is disabled. Use SDK 37 and JDK 17 with ANDROID_HOME set. The isolated build avoids unrelated upstream services.
-
-~~~sh
-./gradlew -p life-harness/android :harness-core:jvmTest :harness-android:assembleDebug
-~~~
-
-In a fully provisioned Core Devices workspace, the equivalent opt-in command is `./gradlew -PlifeHarness=true :harness-android:assembleDebug`. Without that property the root project excludes all three modules. The KMP libraries also declare iOS targets. No iOS launcher or signing is included.
-
-## Watch, test peer and firmware
-
-[Watch instructions](watch/README.md) cover the foreground app, controls, offline slide preview and SDK. There is no live Bluetooth service in the phone build. The test peer speaks the protocol to a separate executable compiled from the watch sources. It checks five messages and 13 frames in both directions.
-
-~~~sh
-sh life-harness/watch/tests/test_app.sh
-sh life-harness/watch/tests/test_wire.sh
-sh life-harness/interop/test_exchange.sh
-~~~
-
-The C checks need a C11 compiler and Python 3. Interop also needs JDK 17 and kotlinc 2.5 on PATH. The firmware policy lives in the separate PebbleOS development tree. Neither the stock launcher nor its button mappings have been modified.
-
-## Integration boundary
-
-| Package | Responsibility |
-| --- | --- |
-| harness-core | Revision-scoped sources, claims, draft view models, local answers, bounds checking, binary frames and strict JSON |
-| harness-ui | Shared Compose screens, source navigation, explicit opt-in to a second document, work cleared on replacement |
-| harness-android | Isolated Android debug launcher |
-| life-harness/desktop | JVM host, UI session tests and core tests |
-| life-harness/watch | Stock foreground C application for flint and emery |
-| life-harness/interop | Host-only peer and byte-for-byte integration test |
-
-Before enabling real commands, implement durable job and revocation storage (A2), then register a gated companion for the app UUID with libpebble3's CompanionAppLifecycleManager. Reuse its per-app channel and AppMessageService. Never start a second inbound collector. Persist request identity and the job in one transaction before acknowledging. The current fixture-only peer must stay out of device builds. Verify reconnect, cancellation, replays, stock pairing and battery on hardware before enabling any global controls.
-
-To roll back, omit the opt-in flag and remove the separate preview apps. The source additions require no stock database migration or firmware update. No provider grant or external account is created.
+The synthetic meeting has hand-edited summaries. Other inputs use excerpts, English classification rules and lexical search. Drafts cover up to 40 passages and disclose omissions. This separate meeting preview uses memory only. Reset, exit, activity recreation or process loss discards work. Pasting or copying can involve the OS clipboard. Use non-sensitive material. No app account, model, recording, network service, background execution or export permission is required.

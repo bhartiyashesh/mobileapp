@@ -38,4 +38,21 @@ int persist_write_int(uint32_t key, int32_t value);
 AppTimer *app_timer_register(uint32_t timeout, void (*cb)(void *), void *ctx);
 void app_timer_cancel(AppTimer *timer);
 uint16_t time_ms(time_t *seconds, uint16_t *ms);
+int persist_read_data(uint32_t key, void *data, size_t capacity);
+int persist_write_data(uint32_t key, const void *data, size_t size);
+typedef enum {
+    MicStreamStartOk, MicStreamStartErrBusy, MicStreamStartErrNotForeground,
+    MicStreamStartErrInvalidArgs, MicStreamStartErrNoMemory, MicStreamStartErrWatchface,
+    MicStreamStartErrUnavailable
+} MicStreamStartResult;
+typedef enum {
+    MicStreamStopReasonStopped, MicStreamStopReasonFocusLost, MicStreamStopReasonInterrupted,
+    MicStreamStopReasonPhone, MicStreamStopReasonError
+} MicStreamStopReason;
+typedef struct {
+    void (*started)(void *);
+    void (*stopped)(MicStreamStopReason, void *);
+} MicStreamHandlers;
+MicStreamStartResult mic_stream_to_phone_start(MicStreamHandlers handlers, void *context);
+void mic_stream_to_phone_stop(void);
 #endif

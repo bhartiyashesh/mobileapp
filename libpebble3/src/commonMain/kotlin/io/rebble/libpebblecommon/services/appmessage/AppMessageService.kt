@@ -9,6 +9,7 @@ import io.rebble.libpebblecommon.packets.AppCustomizationSetStockAppTitleMessage
 import io.rebble.libpebblecommon.packets.AppMessage
 import io.rebble.libpebblecommon.packets.AppMessageTuple
 import io.rebble.libpebblecommon.services.ProtocolService
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -55,7 +56,8 @@ internal class AppMessageService(
             uuid = appMessageData.uuid,
             tuples = appMessageData.data.toAppMessageTuples()
         )
-        val result = scope.async {
+        // Subscribe before sending. An immediate watch response must not race the listener.
+        val result = scope.async(start = CoroutineStart.UNDISPATCHED) {
             withTimeoutOrNull(APPMESSAGE_TIMEOUT) {
                 protocolHandler.inboundMessages.first {
                     it is AppMessage && (it is AppMessage.AppMessageACK || it is AppMessage.AppMessageNACK)
@@ -127,7 +129,21 @@ public data class AppMessageData internal constructor(
     val transactionId: UByte,
     val uuid: Uuid,
     val data: AppMessageDictionary
-)
+) {
+    // Retain duplicate-key evidence on inbound messages without changing the
+    // existing constructor, copy signature, or equality for other companions.
+    internal var tupleCount: Int = data.size
+        private set
+
+    internal constructor(
+        transactionId: UByte,
+        uuid: Uuid,
+        data: AppMessageDictionary,
+        tupleCount: Int,
+    ) : this(transactionId, uuid, data) {
+        this.tupleCount = tupleCount
+    }
+}
 
 public sealed class AppMessageResult(public val transactionId: UByte) {
     public class ACK internal constructor(transactionId: UByte) : AppMessageResult(transactionId)
@@ -138,7 +154,8 @@ private fun AppMessage.AppMessagePush.appMessageData(): AppMessageData {
     return AppMessageData(
         transactionId = transactionId.get(),
         uuid = uuid.get(),
-        data = dictionary.list.associate { it.key.get().toInt() to it.getTypedData() }
+        data = dictionary.list.associate { it.key.get().toInt() to it.getTypedData() },
+        tupleCount = dictionary.list.size,
     )
 }
 

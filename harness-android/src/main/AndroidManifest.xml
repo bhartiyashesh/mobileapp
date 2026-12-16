@@ -2,5 +2,6 @@
     <application
         android:allowBackup="false"
         android:label="Life Harness"
+        android:icon="@mipmap/life_harness"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 </manifest>

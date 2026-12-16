@@ -10,6 +10,7 @@ plugins {
 kotlin {
     android {
         namespace = "life.harness.ui"
+        androidResources { enable = true }
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -25,6 +26,10 @@ kotlin {
             implementation(libs.compose.material3)
             implementation(libs.backhandler)
         }
-        androidMain.dependencies { implementation(libs.androidx.activity.compose) }
+        androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.coroutines.android)
+            implementation(project(":harness-runtime"))
+        }
     }
 }
