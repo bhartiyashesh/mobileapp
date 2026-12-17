@@ -15,7 +15,7 @@ class PebbleStartup : ContentProvider() {
         val app = context ?: return false
         VoiceRuntime.get(app).attach(object : WatchInstaller {
             private val random = SecureRandom()
-            override val fingerprint = "dae42da42fe413f5bc139c62ace7d7c929508128e74178f086f9652d959b6049"
+            override val fingerprint = "0bb438fe743cb1b338496abf5a3adb9a234b97ee319a22da6d06c4fa357ffad6"
             override fun install(peerFor: (String) -> VoiceStore?): () -> Unit =
                 installHarnessBridge(fingerprint, {
                     var n: UInt

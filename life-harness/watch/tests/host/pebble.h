@@ -10,6 +10,19 @@
 #include <time.h>
 
 enum { APP_MSG_OK = 0, DICT_OK = 0, TUPLE_BYTE_ARRAY = 0 };
+typedef enum { BUTTON_ID_BACK, BUTTON_ID_UP, BUTTON_ID_SELECT, BUTTON_ID_DOWN } ButtonId;
+typedef enum {
+    APP_LAUNCH_SYSTEM, APP_LAUNCH_USER, APP_LAUNCH_PHONE, APP_LAUNCH_WAKEUP,
+    APP_LAUNCH_WORKER, APP_LAUNCH_QUICK_LAUNCH, APP_LAUNCH_TIMELINE_ACTION,
+    APP_LAUNCH_SMARTSTRAP
+} AppLaunchReason;
+typedef enum {
+    APP_QUICK_LAUNCH_ACTION_NONE, APP_QUICK_LAUNCH_ACTION_HOLD, APP_QUICK_LAUNCH_ACTION_TAP,
+    APP_QUICK_LAUNCH_ACTION_COMBO
+} AppQuickLaunchAction;
+AppLaunchReason launch_reason(void);
+ButtonId launch_button(void);
+AppQuickLaunchAction launch_get_quick_launch_action(void);
 typedef int AppMessageResult;
 typedef struct { uint8_t data[96]; } Value;
 typedef struct { int key, type; uint16_t length; Value *value; } Tuple;

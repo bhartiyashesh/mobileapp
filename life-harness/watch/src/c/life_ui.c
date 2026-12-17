@@ -46,7 +46,7 @@ static void open_ask(LifeUi *ui) {
 Effect ui_press(LifeUi *ui, Key key, bool held) {
     if (ui->screen == CAPTURE) {
         if (key == BACK) {
-            if (ui->capture == CAP_ARMING || ui->capture == CAP_STARTING ||
+            if (ui->capture == CAP_LINKING || ui->capture == CAP_ARMING || ui->capture == CAP_STARTING ||
                 ui->capture == CAP_RECORDING || ui->capture == CAP_CONFIRM) {
                 return DISCARD_RECORDING;
             }
@@ -54,7 +54,7 @@ Effect ui_press(LifeUi *ui, Key key, bool held) {
         } else if (!held && key == MIDDLE) {
             if (ui->capture == CAP_RECORDING || ui->capture == CAP_CONFIRM)
                 return FINISH_RECORDING;
-            if (ui->capture != CAP_ARMING && ui->capture != CAP_STARTING)
+            if (ui->capture != CAP_LINKING && ui->capture != CAP_ARMING && ui->capture != CAP_STARTING)
                 ui_home(ui);
         }
         return REDRAW;

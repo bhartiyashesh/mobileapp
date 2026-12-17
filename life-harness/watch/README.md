@@ -1,6 +1,6 @@
 # Life Harness for Pebble
 
-Life Harness 0.2.0 is a foreground app for Pebble Time 2 (`emery`) and Pebble 2 Duo (`flint`). Open it from the app launcher. The installed watch face and system shortcuts stay in place. Every launch starts at the fuzzy clock. Only a deliberate button hold at that clock can initiate voice capture.
+Life Harness 0.3.0 is a foreground app for Pebble Time 2 (`emery`) and Pebble 2 Duo (`flint`). Opening it from the app launcher shows the fuzzy clock. Installing the PBW preserves the selected watch face and system shortcuts.
 
 ## On the watch
 
@@ -12,6 +12,12 @@ The clock rounds local time to five minutes. At 8:55 it reads “getting / on fo
 | Up | Up next, showing a sample meeting | Record a voice note |
 | Middle | Menu | No dedicated action |
 | Down | Doing, including the latest capture result | Record a spoken Ask |
+
+### From the system watch face
+
+With the matching Life Harness firmware and PBW installed, choose **Settings → Life Harness → Voice keys → Confirm**. Hold **Up** to open Voice Note or **Down** to open Ask. On compatible stock firmware, assign Life Harness as the long-press shortcut for each desired button instead. The app accepts only a Quick Launch reported as a hold of Up or Down.
+
+An offline launch opens the clock. A connected shortcut shows **Connecting** while waiting for a fresh voice handshake, permission from the companion and microphone startup. Press **Back** to cancel. All three steps must finish within four seconds of app startup. Losing focus, disconnecting or timing out cancels the shortcut. Reconnecting cannot resume it. An unresolved save takes priority over starting another capture.
 
 ### Capture and review
 
@@ -39,9 +45,9 @@ sh ../interop/test_exchange.sh
 
 The C tests require a compiler, shell and Python 3. Set `SANITIZE=1` for AddressSanitizer and UndefinedBehaviorSanitizer. Where LeakSanitizer cannot attach, set `ASAN_OPTIONS=detect_leaks=0`. The interop script also needs the Kotlin/JVM toolchain described in the [project guide](../README.md).
 
-Host tests use callback doubles for the microphone, transport, timers and storage. They exercise button intent, stale callbacks, startup errors, timer failure, discard during startup, an early arm, early receipts, explicit finish, deadline expiry, interruption, write failure, full-width IDs and single-attempt recovery. The interop test drives the C watch logic against Kotlin through serialized AppMessage values. These checks do not measure physical microphone timing, Bluetooth reliability or battery impact.
+Host tests use callback doubles for the microphone, transport, timers and storage. They exercise launch reasons, buttons, gestures, the shortcut deadline, stale callbacks, startup errors, timer failure, discard during startup, an early arm, early receipts, explicit finish, interruption, write failure, full-width IDs and single-attempt recovery. The interop test drives the C watch logic against Kotlin through serialized AppMessage values. These checks do not measure physical microphone timing, Bluetooth reliability or battery impact.
 
-The PBW includes both platform binaries. A new build can change the package digest. Pair it with a companion configured for the SHA-256 of the exact trusted PBW. Verify permission refusal, button conflicts, screen clipping under the mic banner, disconnection before and after save, transcription and idle battery use on both physical targets before release.
+The PBW includes both platform binaries. A new build can change the package digest. Pair it with a companion configured for the SHA-256 of the exact trusted PBW. For Life Harness firmware shortcuts, also verify the firmware's pinned SHA-256 against each platform's `pebble-app.bin` inside that bundle. Verify permission refusal, button conflicts, screen clipping under the mic banner, disconnection before and after save, transcription and idle battery use on both physical targets before release.
 
 ## Wire and persistence
 

@@ -4,6 +4,7 @@
 #include "life_ui.h"
 
 void bridge_open(LifeUi *ui, void (*refresh)(void));
+void bridge_quick_launch(void);
 void bridge_submit(void);
 void bridge_record(bool ask);
 void bridge_finish(void);

@@ -130,7 +130,7 @@ static void draw_doing(GContext *ctx) {
 static void draw_capture(GContext *ctx) {
     const char *label = ui.ask ? "ASK" : "VOICE NOTE";
     switch (ui.capture) {
-        case CAP_ARMING: case CAP_STARTING:
+        case CAP_LINKING: case CAP_ARMING: case CAP_STARTING:
             card(ctx, label, "Connecting", "Wait to speak", "Back cancels");
             break;
         case CAP_RECORDING: case CAP_CONFIRM: {
@@ -215,6 +215,9 @@ static void cancel_exact(void) {
 }
 
 static void focus_changed(bool active) {
+    // The compositor announces initial focus after the first frame. Preserve
+    // a shortcut already shown on that frame. Only a change resets the UI.
+    if (focused == active) return;
     focused = active;
     if (!active) bridge_discard();
     cancel_exact();
@@ -276,7 +279,6 @@ static void configure_buttons(void *context) {
 int main(void) {
     window = window_create();
     if (!window) return 1;
-    // Every launch route starts at the clock. No launch argument can arm Ask.
     ui_home(&ui);
     window_set_background_color(window, GColorBlack);
     Layer *root = window_get_root_layer(window);
@@ -294,6 +296,7 @@ int main(void) {
     });
     tick_timer_service_subscribe(MINUTE_UNIT, on_tick);
     window_stack_push(window, false);
+    if (focused && window_stack_get_top_window() == window) bridge_quick_launch();
     app_event_loop();
     bridge_close();
     tick_timer_service_unsubscribe();

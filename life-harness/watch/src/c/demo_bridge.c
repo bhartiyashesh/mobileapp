@@ -47,6 +47,13 @@ static VoiceMarker marker;
 static bool voice_profile, mic_owned, cancel_pending, armed_response;
 static uint32_t clock_start, clock_ms, displayed_elapsed;
 
+// This deadline spans the entire initial HELLO, arm and mic startup. Neither
+// a fresh connection nor a late reply extends the original button hold.
+enum { QUICK_MS = 4000 };
+static AppTimer *quick_timer;
+static uint32_t quick_started;
+static bool checked_launch;
+
 static uint32_t now_ms(void) {
     time_t seconds;
     uint16_t ms;
@@ -96,7 +103,51 @@ static void voice_connected(void);
 static void voice_sent(void);
 static void voice_reply(void);
 
+static void clear_quick(void) {
+    if (quick_timer) app_timer_cancel(quick_timer);
+    quick_timer = NULL;
+    if (view->capture == CAP_LINKING) {
+        view->capture = CAP_IDLE;
+        ui_home(view);
+    }
+}
+
+static bool quick_expired(void) {
+    // The timer enforces the limit even if the wall clock changes.
+    return quick_timer && now_ms() - quick_started >= QUICK_MS;
+}
+
+static void quick_timeout(void *context) {
+    (void)context;
+    quick_timer = NULL;
+    if (view->capture == CAP_LINKING) {
+        clear_quick();
+        redraw();
+    } else {
+        bridge_discard();
+    }
+}
+
+void bridge_quick_launch(void) {
+    if (checked_launch) return;
+    checked_launch = true;
+    if (launch_reason() != APP_LAUNCH_QUICK_LAUNCH ||
+        launch_get_quick_launch_action() != APP_QUICK_LAUNCH_ACTION_HOLD) return;
+    ButtonId button = launch_button();
+    if ((button != BUTTON_ID_UP && button != BUTTON_ID_DOWN) ||
+        view->screen != NOW || view->capture != CAP_IDLE || view->progress != IDLE ||
+        session || marker.pending_session || !connection_service_peek_pebble_app_connection()) return;
+    quick_started = now_ms();
+    quick_timer = app_timer_register(QUICK_MS, quick_timeout, NULL);
+    if (!quick_timer) return;
+    view->ask = button == BUTTON_ID_DOWN;
+    view->screen = CAPTURE;
+    view->capture = CAP_LINKING;
+    redraw();
+}
+
 static void disconnect(void) {
+    clear_quick();
     stop_mic();
     if (voice_pending()) view->capture = CAP_INTERRUPTED;
     if (awaiting_receipt()) view->capture = CAP_UNKNOWN;
@@ -164,7 +215,10 @@ static void on_sent(DictionaryIterator *sent, void *context) {
     } else if (tx.type == LH_HELLO) {
         stop_timer();
         if (voice_profile) voice_connected();
-        else view->linked = true;
+        else {
+            clear_quick();
+            view->linked = true;
+        }
         redraw();
     } else if (view->voice_link) {
         voice_sent();
@@ -181,7 +235,7 @@ static void on_failed(DictionaryIterator *sent, AppMessageResult reason, void *c
 }
 
 // voice-v1 is independent of demo-m01. Each explicit hold creates a new id.
-// No incoming message can initiate a recording while the clock is visible.
+// A quick launch is visible as a cancellable connecting screen before HELLO.
 static void send_voice(const char *operation) {
     if (operation) {
         snprintf(payload, sizeof(payload), "{\"requestId\":\"%s\",\"op\":\"%s\"}",
@@ -195,6 +249,16 @@ static void send_voice(const char *operation) {
 
 static void voice_connected(void) {
     view->voice_link = true;
+    if (view->capture == CAP_LINKING) {
+        if (!quick_timer || quick_expired() || view->screen != CAPTURE) {
+            clear_quick();
+            return;
+        }
+        view->capture = CAP_IDLE;
+        bridge_record(view->ask);
+        if (view->capture != CAP_ARMING) clear_quick();
+        return;
+    }
     if (view->capture == CAP_STORAGE || !marker.pending_session || marker.queried) return;
     VoiceMarker next = marker;
     next.queried = 1;
@@ -229,6 +293,7 @@ void bridge_record(bool ask) {
 }
 
 static void abort_voice(Capture reason) {
+    clear_quick();
     stop_timer();
     stop_mic();
     armed_response = false;
@@ -246,6 +311,11 @@ static void abort_voice(Capture reason) {
 }
 
 void bridge_discard(void) {
+    if (view->capture == CAP_LINKING) {
+        clear_quick();
+        redraw();
+        return;
+    }
     if (voice_pending()) abort_voice(CAP_DISCARDED);
 }
 
@@ -293,11 +363,12 @@ static void voice_timeout(void) {
 static void stream_started(void *context) {
     if ((uintptr_t)context != marker.counter || view->capture != CAP_STARTING || !mic_owned)
         return;
-    if (!connection_service_peek_pebble_app_connection() ||
+    if (quick_expired() || !connection_service_peek_pebble_app_connection() ||
         view->screen != CAPTURE || !countdown(view->ask ? 11500u : 19500u)) {
         abort_voice(CAP_INTERRUPTED);
         return;
     }
+    clear_quick();
     view->capture = CAP_RECORDING;
     redraw();
 }
@@ -311,7 +382,7 @@ static void stream_stopped(MicStreamStopReason reason, void *context) {
 static void maybe_start_mic(void) {
     if (!armed_response || in_flight || view->capture != CAP_ARMING) return;
     armed_response = false;
-    if (view->screen != CAPTURE || !connection_service_peek_pebble_app_connection() ||
+    if (quick_expired() || view->screen != CAPTURE || !connection_service_peek_pebble_app_connection() ||
         !start_timer()) {
         abort_voice(CAP_INTERRUPTED);
         return;
@@ -358,6 +429,7 @@ static void voice_reply(void) {
         return;
     }
     if (rx.type == LH_ERROR && voice_pending()) {
+        clear_quick();
         stop_timer();
         stop_mic();
         armed_response = false;
@@ -455,6 +527,7 @@ static void on_received(DictionaryIterator *in, void *context) {
 
 void bridge_open(LifeUi *ui, void (*refresh)(void)) {
     view = ui;
+    checked_launch = false;
     redraw = refresh;
     in_flight = false;
     marker = (VoiceMarker){0};

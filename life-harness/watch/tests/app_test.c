@@ -9,7 +9,21 @@ static ConnectionHandlers connection;
 static DictionaryIterator out;
 static Value bytes;
 static Tuple frame = {.value = &bytes};
-static AppTimer timer;
+static AppTimer timer, quick;
+static AppLaunchReason reason;
+static AppQuickLaunchAction action;
+static ButtonId button;
+static bool connected = true;
+
+AppLaunchReason launch_reason(void) { return reason; }
+AppQuickLaunchAction launch_get_quick_launch_action(void) {
+    assert(reason == APP_LAUNCH_QUICK_LAUNCH);
+    return action;
+}
+ButtonId launch_button(void) {
+    assert(reason == APP_LAUNCH_QUICK_LAUNCH && action == APP_QUICK_LAUNCH_ACTION_HOLD);
+    return button;
+}
 static int32_t store;
 static bool write_fails, pending;
 static LifeUi ui;
@@ -73,7 +87,7 @@ int dict_write_data(DictionaryIterator *output, uint32_t key, const uint8_t *dat
     return 0;
 }
 void connection_service_subscribe(ConnectionHandlers handlers) { connection = handlers; }
-bool connection_service_peek_pebble_app_connection(void) { return true; }
+bool connection_service_peek_pebble_app_connection(void) { return connected; }
 void connection_service_unsubscribe(void) { connection = (ConnectionHandlers){0}; }
 bool persist_exists(uint32_t key) { return key == 102 ? voice_marker[0] != 0 : store != 0; }
 int32_t persist_read_int(uint32_t key) { (void)key; return store; }
@@ -84,8 +98,14 @@ int persist_write_int(uint32_t key, int32_t value) {
     return sizeof(value);
 }
 AppTimer *app_timer_register(uint32_t interval, void (*cb)(void *), void *ctx) {
-    assert(!timer.fire && !ctx);
+    assert(!ctx);
     if (fail_timer) return NULL;
+    if (interval == 4000) {
+        assert(!quick.fire);
+        quick.fire = cb;
+        return &quick;
+    }
+    assert(!timer.fire);
     timer_ms = interval;
     timer.fire = cb;
     return &timer;
@@ -476,6 +496,130 @@ static void voice_limits(void) {
     assert(!mic_active && !pending && !timer.fire && !voice_marker[1]);
 }
 
+static void fresh_launch(void) {
+    assert(!pending && !mic_active && !quick.fire && !timer.fire);
+    ui = (LifeUi){0};
+    memset(voice_marker, 0, sizeof(voice_marker));
+    bridge_open(&ui, repaint);
+    bridge_quick_launch();
+}
+
+static void quick_deadline(void) {
+    assert(quick.fire);
+    void (*f)(void *) = quick.fire;
+    quick.fire = NULL;
+    f(NULL);
+}
+
+static void quick_launch(void) {
+    int starts = mic_starts;
+    for (int why = 0; why <= APP_LAUNCH_SMARTSTRAP; why++) {
+        for (int gesture = 0; gesture <= APP_QUICK_LAUNCH_ACTION_COMBO; gesture++) {
+            for (int key = 0; key < 4; key++) {
+                reason = (AppLaunchReason)why;
+                action = (AppQuickLaunchAction)gesture;
+                button = (ButtonId)key;
+                fresh_launch();
+                bool intended = reason == APP_LAUNCH_QUICK_LAUNCH &&
+                    action == APP_QUICK_LAUNCH_ACTION_HOLD &&
+                    (button == BUTTON_ID_UP || button == BUTTON_ID_DOWN);
+                assert((ui.screen == CAPTURE) == intended && !!quick.fire == intended);
+                if (intended) assert(ui.ask == (button == BUTTON_ID_DOWN));
+                assert(!pending && mic_starts == starts);
+                bridge_close();
+            }
+        }
+    }
+    reason = APP_LAUNCH_QUICK_LAUNCH;
+    action = APP_QUICK_LAUNCH_ACTION_HOLD;
+    button = BUTTON_ID_DOWN;
+    connected = false;
+    fresh_launch();
+    assert(ui.screen == NOW && !quick.fire);
+    connected = true;
+    connect_voice(81);
+    assert(!pending);
+    bridge_close();
+    fail_timer = true;
+    fresh_launch();
+    assert(ui.screen == NOW && !quick.fire);
+    fail_timer = false;
+    bridge_close();
+    fresh_launch();
+    connect_demo(82);
+    assert(ui.screen == NOW && !quick.fire && !pending);
+    bridge_close();
+
+    // Every cancellation during setup consumes the original launch permanently.
+    for (int i = 0; i < 5; ++i) {
+        fresh_launch();
+        assert(ui.capture == CAP_LINKING && !ui.voice_link && !pending);
+        assert(tap(MIDDLE) == REDRAW && ui.screen == CAPTURE);
+        switch (i) {
+            case 0: assert(tap(BACK) == DISCARD_RECORDING); bridge_discard(); break;
+            case 1: bridge_discard(); ui_home(&ui); break; // focus loss
+            case 2: connection.pebble_app_connection_handler(false); break;
+            case 3: quick_deadline(); break;
+            case 4: wall_ms += 4000; break; // callback delayed while HELLO is arriving
+        }
+        bridge_quick_launch(); // ignored even if called again
+        connect_voice(90);
+        assert(ui.screen == NOW && ui.capture == CAP_IDLE && !quick.fire && !pending);
+        bridge_close();
+    }
+    ui = (LifeUi){0};
+    voice_marker[0] = 17;
+    voice_marker[1] = 99;
+    bridge_open(&ui, repaint);
+    bridge_quick_launch();
+    assert(ui.screen == NOW && !quick.fire);
+    connect_voice(91);
+    check_watch_message(LH_REQUEST, 91, 2, "{\"requestId\":\"v-99-17\",\"op\":\"lookup\"}");
+    assert(ui.capture == CAP_LOOKUP && !quick.fire && mic_starts == starts);
+    bridge_close();
+
+    for (int i = 0; i < 3; ++i) {
+        fresh_launch();
+        connect_voice(92);
+        assert(ui.capture == CAP_ARMING && quick.fire && !mic_active);
+        check_watch_message(LH_REQUEST, 92, 2, "{\"requestId\":\"v-92-1\",\"op\":\"ask\"}");
+        if (i == 0) quick_deadline();
+        if (i == 1) wall_ms -= 1;
+        phone(LH_STATUS, 92, 2, "{\"requestId\":\"v-92-1\",\"state\":\"armed\"}");
+        if (i == 2) {
+            assert(mic_active && ui.capture == CAP_STARTING);
+            quick_deadline();
+            handlers.started(mic_context);
+        }
+        assert(!mic_active && !quick.fire);
+        check_watch_message(LH_CANCEL, 92, 3, "{\"requestId\":\"v-92-1\"}");
+        bridge_close();
+    }
+    assert(mic_starts == starts + 1);
+    for (int ask = 0; ask <= 1; ++ask) {
+        button = ask ? BUTTON_ID_DOWN : BUTTON_ID_UP;
+        fresh_launch();
+        connect_voice(93);
+        assert(ui.capture == CAP_ARMING && quick.fire && !mic_active);
+        check_watch_message(LH_REQUEST, 93, 2, ask ?
+            "{\"requestId\":\"v-93-1\",\"op\":\"ask\"}" :
+            "{\"requestId\":\"v-93-1\",\"op\":\"note\"}");
+        phone(LH_STATUS, 93, 2, "{\"requestId\":\"v-93-1\",\"state\":\"armed\"}");
+        assert(ui.capture == CAP_STARTING && mic_active && quick.fire);
+        wall_ms += 3999;
+        mic_started();
+        assert(ui.capture == CAP_RECORDING && ui.ask == ask && !quick.fire);
+        assert(timer_ms == (ask ? 11500u : 19500u));
+        assert(tap(BACK) == DISCARD_RECORDING);
+        bridge_discard();
+        check_watch_message(LH_CANCEL, 93, 3, "{\"requestId\":\"v-93-1\"}");
+        assert(!mic_active && !quick.fire && !timer.fire);
+        bridge_close();
+    }
+    assert(mic_starts == starts + 3);
+    puts("Quick Launch passed: all launch combinations, recovery, cancellation, expiry, note, Ask");
+}
+
 int main(void) {
     check_clock();
     bridge_open(&ui, repaint);
@@ -492,6 +636,7 @@ int main(void) {
     voice_cancellation();
     voice_failure();
     voice_limits();
+    quick_launch();
     puts("Voice passed: intent, permission, TTL, explicit finish, discard, interruption, lookup");
     puts("Watch logic passed: clock, buttons, local preview, demo exchange, retry, storage");
     return 0;

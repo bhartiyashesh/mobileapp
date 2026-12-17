@@ -1,7 +1,7 @@
 {
   "name": "life-harness",
   "author": "Life Harness contributors",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Foreground Life Harness voice notes for Pebble",
   "dependencies": {},
